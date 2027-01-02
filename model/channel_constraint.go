@@ -9,6 +9,7 @@ import (
 )
 
 var filterEvalOrder = []dto.ChannelFilterKind{
+	dto.FilterUnusedChannel,
 	dto.FilterRequestPath,
 	dto.FilterTaskPluginEndpoint,
 	dto.FilterTaskPluginIdentity,
@@ -91,6 +92,9 @@ func candidatePassesKindFilters(ch *Channel, exists bool, modelName string, kind
 
 func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilter) bool {
 	switch filter.Kind {
+	case dto.FilterUnusedChannel:
+		_, attempted := filter.AttemptedChannels[ch.Id]
+		return !attempted
 	case dto.FilterRequestPath:
 		if filter.RequestPath == "" {
 			return true

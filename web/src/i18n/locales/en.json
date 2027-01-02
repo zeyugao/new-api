@@ -7190,6 +7190,7 @@
     "Trim Suffix": "Trim Suffix",
     "Truncate embeddings to this many dimensions": "Truncate embeddings to this many dimensions",
     "Trusted": "Trusted",
+    "Try each channel only once per request": "Try each channel only once per request",
     "Try adjusting your search": "Try adjusting your search",
     "Try adjusting your search to locate a missing model.": "Try adjusting your search to locate a missing model.",
     "Try it": "Try it",

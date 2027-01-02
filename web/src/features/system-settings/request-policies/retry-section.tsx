@@ -30,6 +30,7 @@ import {
 import { Input } from '@/components/ui/input'
 
 import { SettingsCard } from '../components/settings-card'
+import { SettingsSwitchField } from '../components/settings-form-layout'
 import { safeNumberFieldProps } from '../utils/numeric-field'
 import type { RoutingPolicyFormValues } from './routing-form'
 
@@ -59,6 +60,18 @@ export function RetrySection() {
               </FormDescription>
               <FormMessage />
             </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name='RetryOnlyUnusedChannels'
+          render={({ field }) => (
+            <SettingsSwitchField
+              controlId={field.name}
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              label={t('Try each channel only once per request')}
+            />
           )}
         />
         <FormField

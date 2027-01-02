@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -118,8 +119,18 @@ func (p *RetryParam) ResetRetryNextTry() {
 //	         分组B, 优先级1
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
 	filters := GetChannelConstraints(param.Ctx).Filters
+	attempted := RequestPolicy(param.Ctx).attemptedChannels
+	uniqueRetry := len(attempted) > 0
+	if uniqueRetry {
+		filters = append(slices.Clip(filters), dto.ChannelFilter{Kind: dto.FilterUnusedChannel, AttemptedChannels: attempted})
+	}
 	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
 
+	// Filtering already removes prior attempts. Start at the highest remaining priority.
+	priorityRetry := max(param.GetRetry()-affinityRetryOffset, 0)
+	if uniqueRetry {
+		priorityRetry = 0
+	}
 	if param.TokenGroup == "auto" {
 		userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
 		autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
@@ -138,6 +149,14 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 		}
 
+		// An affinity hit can select a later group without setting the retry cursor.
+		if uniqueRetry && !crossGroupRetry {
+			group := common.GetContextKeyString(param.Ctx, constant.ContextKeyAutoGroup)
+			if idx := slices.Index(autoGroups, group); idx >= 0 {
+				startGroupIndex = idx
+			}
+		}
+
 		// A later group can still serve the model after an earlier lookup fails.
 		var lookupErr error
 		for i := startGroupIndex; i < len(autoGroups); i++ {
@@ -148,8 +167,9 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			// A new group starts from its highest priority without the affinity offset.
 			if i > startGroupIndex {
 				groupRetry = 0
+				priorityRetry = 0
 			}
-			priorityRetry := max(groupRetry-affinityRetryOffset, 0)
+
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
 			candidate, groupErr := model.GetRandomSatisfiedChannel(
@@ -162,6 +182,9 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 				lookupErr = groupErr
 			}
 			if groupErr != nil || candidate == nil {
+				if uniqueRetry && !crossGroupRetry {
+					return nil, autoGroup, groupErr
+				}
 				// Current group has no available channel for this model, try next group
 				// 当前分组没有该模型的可用渠道，尝试下一个分组
 				logger.LogDebug(param.Ctx, "No available channel in group %s for model %s at priorityRetry %d, trying next group", autoGroup, param.ModelName, priorityRetry)
@@ -171,7 +194,6 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 				// Reset retry counter so outer loop can continue for next group
 				// 重置重试计数器，以便外层循环可以为下一个分组继续
 				param.SetRetry(0)
-				affinityRetryOffset = 0
 				param.Ctx.Set(ginKeyChannelAffinityRetryOffset, 0)
 				continue
 			}
@@ -205,7 +227,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 	channel, err := model.GetRandomSatisfiedChannel(
 		param.TokenGroup,
 		param.ModelName,
-		max(param.GetRetry()-affinityRetryOffset, 0),
+		priorityRetry,
 		filters,
 	)
 	if err != nil {
@@ -330,7 +352,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 	usingGroup := retry.TokenGroup
 	var channel *model.Channel
 	var selectGroup string
-	if retry.GetRetry() == 0 {
+	if retry.GetRetry() == 0 && !RequestPolicy(c).RetryingUnusedChannels() {
 		if preferredChannelID, found := GetPreferredChannelByAffinity(c, modelName, usingGroup); found {
 			affinityUsable := false
 			preferred, err := model.CacheGetChannel(preferredChannelID)
@@ -371,7 +393,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		var err error
 		var configured bool
 		channel, selectGroup, err = CacheGetRandomSatisfiedChannel(retry)
-		if channel == nil && err == nil {
+		if channel == nil && err == nil && !RequestPolicy(c).RetryingUnusedChannels() {
 			groups := []string{usingGroup}
 			if usingGroup == "auto" {
 				groups = GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
@@ -390,7 +412,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 		}
 		if channel == nil {
 			status, messageID := http.StatusNotFound, i18n.MsgDistributorModelNotFound
-			if configured {
+			if configured || RequestPolicy(c).RetryingUnusedChannels() {
 				status, messageID = http.StatusServiceUnavailable, i18n.MsgDistributorNoAvailableChannel
 			}
 			return nil, selectGroup, &ChannelSelectError{
@@ -421,5 +443,8 @@ func pinnedChannelUnavailable(pin dto.ChannelPin, statusCode int, messageID stri
 // AppendUsedChannel records an attempted channel in the request's channel
 // trail, which the retry log and the consume log's admin_info both read.
 func AppendUsedChannel(c *gin.Context, channelID int) {
+	if attempted := RequestPolicy(c).attemptedChannels; attempted != nil {
+		attempted[channelID] = struct{}{}
+	}
 	c.Set("use_channel", append(c.GetStringSlice("use_channel"), fmt.Sprintf("%d", channelID)))
 }

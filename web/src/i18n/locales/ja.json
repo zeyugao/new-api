@@ -7190,6 +7190,7 @@
     "Trim Suffix": "サフィックス削除",
     "Truncate embeddings to this many dimensions": "指定した次元数にベクトルを切り詰めます",
     "Trusted": "信頼済み",
+    "Try each channel only once per request": "リクエストごとに各チャネルを一度だけ試す",
     "Try adjusting your search": "検索条件を調整してみてください",
     "Try adjusting your search to locate a missing model.": "見つからないモデルを見つけるには、検索を調整してみてください。",
     "Try it": "試してみる",

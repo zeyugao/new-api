@@ -133,6 +133,10 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 				}
 			}
 			db := modelManagementDB(t, dialect.kind, dsn)
+			previousUnique := model.CurrentRequestPolicy().Options["RetryOnlyUnusedChannels"]
+			t.Cleanup(func() {
+				require.NoError(t, model.UpdateRequestPolicyOptions(map[string]string{"RetryOnlyUnusedChannels": previousUnique}))
+			})
 			previousRetryTimes := common.RetryTimes
 			previousGroups := setting.UserUsableGroups2JSONString()
 			previousMaxGroups := setting.GetMaxTokenAutoGroups()
@@ -170,11 +174,15 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 					retries    int
 					autoGroups []string
 					crossGroup bool
+					unique     bool
 					want       []int
 				}{
 					{name: "ordinary routing", mode: "off", retries: 2, want: []int{24, 27, 30}},
 					{name: "affinity miss", mode: "prefer", retries: 2, want: []int{24, 27, 30}},
 					{name: "affinity hit", mode: "prefer", binding: 27, retries: 2, want: []int{27, 24, 27}},
+					{name: "affinity hit without repeats", mode: "prefer", binding: 27, retries: 5, unique: true, want: []int{27, 24, 30}},
+					{name: "unique retry budget", mode: "prefer", binding: 27, retries: 1, unique: true, want: []int{27, 24}},
+					{name: "strict without repeats", mode: "strict", binding: 27, retries: 2, unique: true, want: []int{27}},
 					{name: "no retry budget", mode: "prefer", binding: 27, want: []int{27}},
 					{name: "one retry", mode: "prefer", binding: 27, retries: 1, want: []int{27, 24}},
 					{name: "strict session", mode: "strict", binding: 27, retries: 2, want: []int{27}},
@@ -183,6 +191,7 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 					{name: "skip empty group", mode: "prefer", binding: 27, retries: 1, autoGroups: []string{"empty", "default"}, want: []int{27, 24, 27}},
 				} {
 					t.Run(fmt.Sprintf("cache=%t/%s", cached, tc.name), func(t *testing.T) {
+						require.NoError(t, model.UpdateRequestPolicyOptions(map[string]string{"RetryOnlyUnusedChannels": fmt.Sprint(tc.unique)}))
 						common.RetryTimes = tc.retries
 						*affinity = operation_setting.ChannelAffinitySetting{
 							Enabled: true, DefaultTTLSeconds: 60, MaxEntries: 100,

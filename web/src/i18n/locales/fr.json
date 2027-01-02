@@ -7190,6 +7190,7 @@
     "Trim Suffix": "Supprimer le suffixe",
     "Truncate embeddings to this many dimensions": "Tronquer les vecteurs à autant de dimensions",
     "Trusted": "Fiable",
+    "Try each channel only once per request": "Essayer chaque canal une seule fois par requête",
     "Try adjusting your search": "Essayez d'ajuster votre recherche",
     "Try adjusting your search to locate a missing model.": "Essayez d'ajuster votre recherche pour localiser un modèle manquant.",
     "Try it": "Essayer",

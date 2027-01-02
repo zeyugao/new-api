@@ -7190,6 +7190,7 @@
     "Trim Suffix": "Обрезать суффикс",
     "Truncate embeddings to this many dimensions": "Усечь эмбеддинги до указанного числа измерений",
     "Trusted": "Доверенный",
+    "Try each channel only once per request": "Пробовать каждый канал только один раз за запрос",
     "Try adjusting your search": "Попробуйте изменить условия поиска",
     "Try adjusting your search to locate a missing model.": "Попробуйте изменить параметры поиска, чтобы найти отсутствующую модель.",
     "Try it": "Попробовать",

@@ -371,11 +371,14 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	} else {
 		retry := &service.RetryParam{Ctx: c, TokenGroup: common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup), ModelName: modelName, RequestPath: c.Request.URL.Path, Retry: common.GetPointer(0)}
 		for ; retry.GetRetry() <= common.RetryTimes; retry.IncreaseRetry() {
-			var channel *appmodel.Channel
-			channel, apiErr = selectResponsesWSChannel(c, modelName, retry)
-			if apiErr != nil {
+			channel, selectErr := selectResponsesWSChannel(c, modelName, retry)
+			if selectErr != nil {
+				return selectErr
+			}
+			if channel == nil {
 				return apiErr
 			}
+			apiErr = nil
 			service.AppendUsedChannel(c, channel.Id)
 			if info == nil {
 				info = relaycommon.GenRelayInfoResponses(c, &create.Request)
@@ -1172,6 +1175,9 @@ func selectResponsesWSChannel(c *gin.Context, modelName string, retryParam *serv
 		constraints.AddFilter(appdto.ChannelFilter{Kind: appdto.FilterResponsesWebSocket})
 	}
 	channel, _, selectErr := service.SelectChannelForRequest(c, modelName, retryParam)
+	if selectErr != nil && selectErr.NoAvailableChannel && service.RequestPolicy(c).RetryingUnusedChannels() {
+		return nil, nil
+	}
 	if selectErr != nil {
 		message := selectErr.Message
 		if selectErr.MessageID != "" {

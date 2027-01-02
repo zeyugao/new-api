@@ -26,6 +26,7 @@ import { RoutingPolicySection } from '../routing-section'
 
 const options = {
   RetryTimes: '2',
+  RetryOnlyUnusedChannels: 'false',
   'channel_affinity_setting.enabled': 'true',
   'channel_affinity_setting.session_mode': '',
   'channel_affinity_setting.switch_on_success': 'false',
@@ -203,6 +204,11 @@ it('editing a rule and retries saves one draft without dropping transforms or ex
   const retries = await screen.findByRole('spinbutton', {
     name: 'Maximum retries',
   })
+  const unique = screen.getByRole('switch', {
+    name: 'Try each channel only once per request',
+  })
+  expect(unique).not.toBeChecked()
+  await userEvent.click(unique)
   fireEvent.change(retries, { target: { value: '5' } })
   await userEvent.click(screen.getByRole('button', { name: 'Edit Rule' }))
   const dialog = screen.getByRole('dialog')
@@ -223,8 +229,10 @@ it('editing a rule and retries saves one draft without dropping transforms or ex
     options: Record<string, string>
   }
   expect(payload.options.RetryTimes).toBe('5')
+  expect(payload.options.RetryOnlyUnusedChannels).toBe('true')
   expect(Object.keys(payload.options)).toEqual([
     'RetryTimes',
+    'RetryOnlyUnusedChannels',
     'channel_affinity_setting.rules',
   ])
   expect(

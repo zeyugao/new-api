@@ -127,3 +127,66 @@ func TestCacheGetRandomSatisfiedChannelUsesTokenAutoGroupsWhenGlobalAutoIsEmpty(
 	assert.Equal(t, "default", selectedGroup)
 	assert.Equal(t, "default", common.GetContextKeyString(ctx, constant.ContextKeyAutoGroup))
 }
+
+func TestRetryOnlyUnusedChannels(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const name = "claude-test"
+	for _, id := range []int{11, 12, 13} {
+		createChannelSelectAutoGroupsChannel(t, db, id, "default", name)
+	}
+	require.NoError(t, db.Model(&model.Channel{}).Where("id IN ?", []int{11, 12}).Update("priority", 10).Error)
+	require.NoError(t, db.Model(&model.Ability{}).Where("channel_id IN ?", []int{11, 12}).Update("priority", 10).Error)
+	model.InitChannelCache()
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	RequestPolicy(ctx).attemptedChannels = make(map[int]struct{})
+	p := &RetryParam{Ctx: ctx, TokenGroup: "default", ModelName: name, Retry: common.GetPointer(1)}
+	AppendUsedChannel(ctx, 11)
+	for _, want := range []int{12, 13} {
+		ch, _, err := CacheGetRandomSatisfiedChannel(p)
+		require.NoError(t, err)
+		require.NotNil(t, ch)
+		require.Equal(t, want, ch.Id)
+		AppendUsedChannel(ctx, ch.Id)
+		p.IncreaseRetry()
+	}
+	ch, _, err := CacheGetRandomSatisfiedChannel(p)
+	require.NoError(t, err)
+	require.Nil(t, ch)
+	RequestPolicy(ctx).attemptedChannels = nil
+	ch, _, err = CacheGetRandomSatisfiedChannel(p)
+	require.NoError(t, err)
+	require.NotNil(t, ch)
+	require.Equal(t, 13, ch.Id)
+}
+
+func TestUnusedChannelRetryHonorsCrossGroupSetting(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	const name = "claude-test"
+	createChannelSelectAutoGroupsChannel(t, db, 11, "vip", name)
+	createChannelSelectAutoGroupsChannel(t, db, 12, "default", name)
+	model.InitChannelCache()
+	for _, cross := range []bool{false, true} {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+		common.SetContextKey(ctx, constant.ContextKeyTokenAutoGroups, []string{"vip", "default"})
+		common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, cross)
+		RequestPolicy(ctx).attemptedChannels = make(map[int]struct{})
+		AppendUsedChannel(ctx, 11)
+		p := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: name, Retry: common.GetPointer(1)}
+		ch, _, err := CacheGetRandomSatisfiedChannel(p)
+		require.NoError(t, err)
+		if !cross {
+			require.Nil(t, ch)
+			// A session already bound to the second group cannot fall back to the first.
+			common.SetContextKey(ctx, constant.ContextKeyAutoGroup, "default")
+			RequestPolicy(ctx).attemptedChannels = map[int]struct{}{12: {}}
+			ch, _, err = CacheGetRandomSatisfiedChannel(p)
+			require.NoError(t, err)
+			require.Nil(t, ch)
+			continue
+		}
+		require.NotNil(t, ch)
+		require.Equal(t, 12, ch.Id)
+	}
+}

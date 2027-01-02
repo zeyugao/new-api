@@ -37,9 +37,10 @@ type PolicyEvent struct {
 }
 
 // RequestPolicyState records how one request was routed so administrators can
-// read the decision flow in the log details. Channel selection and the retry
-// decision stay in the relay flows; this state only records them.
+// read the decision flow in the log details. The optional set tracks attempted
+// channels across groups for the lifetime of this request.
 type RequestPolicyState struct {
+	attemptedChannels map[int]struct{}
 	FinalLogged       bool
 	StartedAt         time.Time
 	Attempts          int
@@ -60,10 +61,17 @@ func RequestPolicy(c *gin.Context) *RequestPolicyState {
 		}
 	}
 	state := &RequestPolicyState{StartedAt: time.Now()}
+	if model.CurrentRequestPolicy().RetryOnlyUnusedChannels {
+		state.attemptedChannels = make(map[int]struct{})
+	}
 	if c != nil {
 		c.Set(requestPolicyContextKey, state)
 	}
 	return state
+}
+
+func (s *RequestPolicyState) RetryingUnusedChannels() bool {
+	return len(s.attemptedChannels) > 0
 }
 
 func (s *RequestPolicyState) AddEvent(event PolicyEvent) {
